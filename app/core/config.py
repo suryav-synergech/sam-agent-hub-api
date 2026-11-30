@@ -8,6 +8,8 @@ class Settings(BaseSettings):
 
     app_env: str = "dev"  # dev | uat | prod
     app_version: str = "0.1.0"
+    # URL prefix for all API routes; the Angular app calls '/api'.
+    api_prefix: str = "/api"
     # Comma-separated list of allowed UI origins (CORS).
     cors_origins: str = "http://localhost:4200"
     # Where uploaded content (agents, skills, prompts, skills-test) is stored.
