@@ -39,6 +39,11 @@ def require_reader(role: str = Depends(current_role)) -> str:
     return role  # both roles may read
 
 
+def require_writer(role: str = Depends(current_role)) -> str:
+    """Both roles may edit skill content from the UI (until SSO adds finer roles)."""
+    return role
+
+
 def require_deployer(role: str = Depends(current_role)) -> str:
     if role != "deployer":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Deployer role required")
