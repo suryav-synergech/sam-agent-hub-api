@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import get_settings
 from app.routers import agents, content, programs
 from app.services.git_sync import GitSyncError, make_git_sync
+from app.routers import agents, content, programs, submissions
 
 settings = get_settings()
 log = logging.getLogger("uvicorn.error")
@@ -60,5 +61,6 @@ def version():
 # Order matters: agents and programs first (UI-shaped routes), then the generic /{kind}/... routes.
 api.include_router(agents.router, tags=["agents"])
 api.include_router(programs.router, tags=["programs"])
+api.include_router(submissions.router, tags=["submissions"])
 api.include_router(content.router, tags=["content"])
 app.include_router(api)
