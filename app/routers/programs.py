@@ -14,6 +14,7 @@ from app.auth.security import require_reader, require_writer
 from app.core.config import Settings, get_settings
 from app.models.program import Program, SkillFile, SkillKind, SkillUpdate
 from app.services import program_service
+from app.services.git_sync import GitSyncError, make_git_sync
 from app.services.content_store import ContentStore
 
 router = APIRouter()
@@ -60,10 +61,20 @@ def get_skill(program_id: str, kind: SkillKind, store: ContentStore = Depends(_s
     dependencies=[Depends(require_writer)],
 )
 def put_skill(
-    program_id: str, kind: SkillKind, body: SkillUpdate, store: ContentStore = Depends(_store)
+    program_id: str,
+    kind: SkillKind,
+    body: SkillUpdate,
+    store: ContentStore = Depends(_store),
+    settings: Settings = Depends(get_settings),
 ):
+    git = make_git_sync(settings)
     try:
-        return program_service.save_skill(store, program_id, kind, body.content, body.baseEtag)
+        return program_service.save_skill(store, program_id, kind, body.content, body.baseEtag, git)
+    except GitSyncError as e:
+        raise HTTPException(
+            502,
+            {"code": "commit_failed", "message": f"Not saved: the change could not be committed to git. {e}"},
+        )
     except program_service.SkillInvalid as e:
         raise HTTPException(422, {"code": "invalid", "errors": e.errors})
     except program_service.SkillConflict:
