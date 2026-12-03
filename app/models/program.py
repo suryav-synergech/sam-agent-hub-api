@@ -21,6 +21,8 @@ class SkillFile(BaseModel):
     updatedAt: str | None = None  # ISO 8601
     # Fingerprint of the file's current bytes. Send it back as `baseEtag` when saving.
     etag: str
+    # Short id of the git commit made by this save (only when git commits are enabled).
+    commit: str | None = None
 
 
 class SkillUpdate(BaseModel):

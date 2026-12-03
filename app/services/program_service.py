@@ -18,6 +18,7 @@ import yaml
 
 from app.models.program import Program, SkillFile
 from app.services.content_store import ContentStore
+from app.services.git_sync import LOCK, GitSync, GitSyncError
 
 KIND = "skills"
 SKILL_KINDS = ("match", "score")
@@ -147,26 +148,49 @@ def get_skill(store: ContentStore, program_id: str, kind: str) -> SkillFile | No
 
 
 def save_skill(
-    store: ContentStore, program_id: str, kind: str, content: str, base_etag: str | None = None
+    store: ContentStore,
+    program_id: str,
+    kind: str,
+    content: str,
+    base_etag: str | None = None,
+    git: GitSync | None = None,
 ) -> SkillFile:
     """Overwrites SKILL.md in place (creates it if the program has no such skill yet).
 
     Raises SkillInvalid if the content would break the skill, and SkillConflict if
     base_etag is given and the file is no longer the version the editor started from.
+    With `git`, the edit is also committed ("[skip ci]") and pushed; if that fails the
+    file is restored and GitSyncError is raised, so git and the stored copy never differ.
     """
     errors = validate(content, program_id, kind)
     if errors:
         raise SkillInvalid(errors)
-    f = _skill_file(store, program_id, kind)
-    if base_etag is not None and (f is None or _etag(f) != base_etag):
-        raise SkillConflict()
-    eol = "\n"
-    if f is None:
-        folder = store._dir(KIND, f"{program_id}-{kind}")
-        folder.mkdir(parents=True, exist_ok=True)
-        f = folder / "SKILL.md"
-    elif CRLF.encode() in f.read_bytes():
-        eol = CRLF  # keep the file's existing style so git diffs show only the real edit
-    text = _to_lf(content).replace("\n", eol)
-    f.write_bytes(text.encode("utf-8"))  # bytes: no platform newline translation
-    return get_skill(store, program_id, kind)  # type: ignore[return-value]
+    with LOCK:  # one save at a time: the etag check, write and commit must not interleave
+        if git:
+            git.prepare()  # may fast-forward to the remote, so the conflict check comes after
+        f = _skill_file(store, program_id, kind)
+        if base_etag is not None and (f is None or _etag(f) != base_etag):
+            raise SkillConflict()
+        previous = f.read_bytes() if f else None
+        eol = CRLF if previous and CRLF.encode() in previous else "\n"
+        text = _to_lf(content).replace("\n", eol).encode("utf-8")
+        if previous == text:
+            return get_skill(store, program_id, kind)  # type: ignore[return-value]  # nothing changed
+        if f is None:
+            folder = store._dir(KIND, f"{program_id}-{kind}")
+            folder.mkdir(parents=True, exist_ok=True)
+            f = folder / "SKILL.md"
+        f.write_bytes(text)  # bytes: no platform newline translation
+        commit = None
+        if git:
+            try:
+                commit = git.commit(f, f"Update {program_id} {kind} skill from SAM Agent Hub [skip ci]")
+            except GitSyncError:
+                git.discard_staged(f)
+                if previous is None:
+                    f.unlink(missing_ok=True)
+                else:
+                    f.write_bytes(previous)
+                raise
+        skill = get_skill(store, program_id, kind)
+        return skill.model_copy(update={"commit": commit})  # type: ignore[union-attr]

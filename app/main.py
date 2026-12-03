@@ -1,13 +1,33 @@
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
 from app.routers import agents, content, programs
+from app.services.git_sync import GitSyncError, make_git_sync
 
 settings = get_settings()
+log = logging.getLogger("uvicorn.error")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Warm-up only: clone the content repo now so the first save is fast. A failure is logged,
+    not fatal: reads keep working and each save retries the clone and reports its own error."""
+    git = make_git_sync(settings)
+    if git is not None:
+        try:
+            git.ensure_repo()
+        except GitSyncError as e:
+            log.error("Git commits are enabled but the repo is not ready: %s", e)
+    yield
+
 
 app = FastAPI(
     title="SAM Agent Hub API",
+    lifespan=lifespan,
     version=settings.app_version,
     docs_url=f"{settings.api_prefix}/docs",
     openapi_url=f"{settings.api_prefix}/openapi.json",
