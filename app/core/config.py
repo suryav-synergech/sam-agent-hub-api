@@ -19,6 +19,14 @@ class Settings(BaseSettings):
     # Static token for users until Entra ID SSO is wired in (role: user).
     user_token: str = ""
 
+    # Azure Blob Storage holding agent submissions (JSON blobs). Use EITHER the connection string,
+    # OR account_url + credential (account key or SAS token).
+    azure_storage_connection_string: str = ""
+    azure_storage_account_url: str = ""  # e.g. https://<account>.blob.core.windows.net
+    azure_storage_credential: str = ""
+    submissions_container: str = ""
+    submissions_prefix: str = ""  # optional virtual folder inside the container
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
