@@ -135,3 +135,25 @@ def test_put_skill_requires_auth_and_valid_id(client):
     )
     r = client.put("/api/programs/..%2Fx/skills/match", headers=USER, json={"content": "x"})
     assert r.status_code in (400, 404)
+
+
+def test_program_agent_yaml(client):
+    yaml_text = "name: Demo Agent\nmodel:\n  id: x\n"
+    r = client.put("/api/agents/Demo-Program", headers=DEPLOY, files={"file": ("Demo-Program.yaml", yaml_text.encode())})
+    assert r.status_code == 200
+    body = client.get("/api/programs/demo-program/agent", headers=USER).json()
+    assert body["programId"] == "demo-program"
+    assert body["fileName"] == "Demo-Program.yaml"
+    assert body["content"] == yaml_text
+    assert client.get("/api/programs/other/agent", headers=USER).status_code == 404
+    assert client.get("/api/programs/demo-program/agent").status_code == 401
+
+
+def test_program_agent_loose_file(tmp_path):
+    from app.services import agent_service
+    from app.services.content_store import ContentStore
+
+    (tmp_path / "agents").mkdir()
+    (tmp_path / "agents" / "Texas-FAIR-Plan-POA.yaml").write_bytes(b"name: x\r\n")
+    got = agent_service.get_program_agent(ContentStore(str(tmp_path)), "texas-fair-plan-poa")
+    assert got and got.fileName == "Texas-FAIR-Plan-POA.yaml" and got.content == "name: x\n"

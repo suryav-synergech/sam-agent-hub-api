@@ -13,7 +13,7 @@ from pathlib import Path
 
 import yaml
 
-from app.models.agent import Agent
+from app.models.agent import Agent, AgentFile
 from app.services.content_store import ContentStore
 
 KIND = "agents"
@@ -63,3 +63,34 @@ def list_agents(store: ContentStore) -> list[Agent]:
 def get_agent(store: ContentStore, agent_id: str) -> Agent | None:
     folder = store._dir(KIND, agent_id)  # validates the name
     return _build(agent_id, folder) if folder.exists() else None
+
+
+def find_program_agent_file(store: ContentStore, program_id: str) -> Path | None:
+    """The agent YAML for a program. The agent is named like the program (case-insensitive):
+    either a deployed folder `agents/<name>/<file>.yaml` or a loose `agents/<name>.yaml`."""
+    store._dir(KIND, program_id)  # validates the id
+    base = store.root / KIND
+    if not base.is_dir():
+        return None
+    wanted = program_id.lower()
+    for p in sorted(base.iterdir()):
+        if p.is_dir() and p.name.lower() == wanted:
+            f = _yaml_file(p)
+            if f is not None:
+                return f
+        elif p.is_file() and p.suffix.lower() in (".yaml", ".yml") and p.stem.lower() == wanted:
+            return p
+    return None
+
+
+def get_program_agent(store: ContentStore, program_id: str) -> AgentFile | None:
+    f = find_program_agent_file(store, program_id)
+    if f is None:
+        return None
+    text = f.read_bytes().decode("utf-8-sig", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    return AgentFile(
+        programId=program_id,
+        fileName=f.name,
+        content=text,
+        updatedAt=datetime.fromtimestamp(f.stat().st_mtime, tz=timezone.utc).isoformat(),
+    )
