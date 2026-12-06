@@ -1,11 +1,16 @@
 """Agent submissions stored as JSON blobs in Azure Blob Storage.
 
   GET /submissions            [{id, name, size, lastModified}]   newest first
+  POST /submissions           multipart: file (.json only), program?  -> {id, name, size, lastModified}
+                              409 if a submission with that name already exists
   GET /submissions/{id:path}  {id, content, valid}               content = parsed JSON (or raw text if invalid)
 """
-from fastapi import APIRouter, Depends, HTTPException
+import json
+import re
 
-from app.auth.security import require_reader
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+
+from app.auth.security import require_reader, require_writer
 from app.core.config import Settings, get_settings
 from app.services import submission_service as svc
 
@@ -32,3 +37,28 @@ def get_submission(submission_id: str, settings: Settings = Depends(get_settings
     if result is None:
         raise HTTPException(404, "Not found")
     return result
+
+
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+
+
+@router.post("/submissions", status_code=201, dependencies=[Depends(require_writer)])
+async def upload_submission(
+    file: UploadFile = File(...),
+    program: str | None = Form(None),
+    settings: Settings = Depends(get_settings),
+):
+    filename = re.split(r"[\\/]", file.filename or "")[-1].strip()
+    if not filename.lower().endswith(".json") or not re.fullmatch(r"[\w .()+-]+", filename):
+        raise HTTPException(422, "Only .json files are accepted (letters, numbers, space and . _ - ( ) + in the name).")
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "File is larger than 5 MB.")
+    try:
+        json.loads(data.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError):
+        raise HTTPException(422, "The file is not valid JSON.")
+    try:
+        return _guard(svc.upload_submission, settings, filename, data, program)
+    except svc.AlreadyExists:
+        raise HTTPException(409, f"A submission named '{filename}' already exists.")

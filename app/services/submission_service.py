@@ -1,8 +1,8 @@
 """Reads agent submissions (JSON blobs) from an Azure Blob Storage container."""
 import json
 
-from azure.core.exceptions import AzureError, ResourceNotFoundError
-from azure.storage.blob import ContainerClient
+from azure.core.exceptions import AzureError, ResourceExistsError, ResourceNotFoundError
+from azure.storage.blob import ContainerClient, ContentSettings
 
 from app.core.config import Settings
 
@@ -62,3 +62,30 @@ def get_submission(s: Settings, blob_name: str):
         return {"id": blob_name, "content": json.loads(text), "valid": True}
     except ValueError:
         return {"id": blob_name, "content": text, "valid": False}
+
+
+class AlreadyExists(Exception):
+    pass
+
+
+def upload_submission(s: Settings, filename: str, data: bytes, program: str | None = None) -> dict:
+    """Stores a JSON file as a new blob. Never overwrites an existing submission."""
+    blob_name = (s.submissions_prefix.rstrip("/") + "/" if s.submissions_prefix else "") + filename
+    metadata = {"program": program} if program else None
+    try:
+        client = _container(s)
+        client.upload_blob(blob_name, data, overwrite=False, metadata=metadata,
+                           content_settings=ContentSettings(content_type="application/json"))
+        props = client.get_blob_client(blob_name).get_blob_properties()
+    except NotConfigured:
+        raise
+    except ResourceExistsError as e:
+        raise AlreadyExists(filename) from e
+    except AzureError as e:
+        raise StorageError(str(e)) from e
+    return {
+        "id": blob_name,
+        "name": filename,
+        "size": props.size,
+        "lastModified": props.last_modified.isoformat() if props.last_modified else None,
+    }

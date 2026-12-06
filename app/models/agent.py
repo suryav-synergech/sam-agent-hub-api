@@ -14,3 +14,12 @@ class Agent(BaseModel):
     status: AgentStatus
     version: str | None = None
     lastSeenAt: str | None = None  # ISO 8601
+
+
+class AgentFile(BaseModel):
+    """The agent YAML that belongs to a program."""
+
+    programId: str
+    fileName: str
+    content: str
+    updatedAt: str | None = None  # ISO 8601

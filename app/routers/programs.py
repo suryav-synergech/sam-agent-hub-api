@@ -4,6 +4,7 @@ otherwise /programs would be treated as an unknown content kind.
   GET /programs                            Program[]
   GET /programs/{id}                       Program
   GET /programs/{id}/skills/{kind}         SkillFile        kind = match | score
+  GET /programs/{id}/agent                 AgentFile        the program's agent .yaml
   PUT /programs/{id}/skills/{kind}         SkillFile        body {content, baseEtag?}  (user or deployer)
       422 {code:"invalid", errors:[...]}  frontmatter missing/broken
       409 {code:"conflict"}               baseEtag no longer matches the file
@@ -12,8 +13,9 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.auth.security import require_reader, require_writer
 from app.core.config import Settings, get_settings
+from app.models.agent import AgentFile
 from app.models.program import Program, SkillFile, SkillKind, SkillUpdate
-from app.services import program_service
+from app.services import agent_service, program_service
 from app.services.git_sync import GitSyncError, make_git_sync
 from app.services.content_store import ContentStore
 
@@ -38,6 +40,21 @@ def get_program(program_id: str, store: ContentStore = Depends(_store)):
     if program is None:
         raise HTTPException(404, "Not found")
     return program
+
+
+@router.get(
+    "/programs/{program_id}/agent",
+    response_model=AgentFile,
+    dependencies=[Depends(require_reader)],
+)
+def get_program_agent(program_id: str, store: ContentStore = Depends(_store)):
+    try:
+        agent = agent_service.get_program_agent(store, program_id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if agent is None:
+        raise HTTPException(404, "No agent file found for this program")
+    return agent
 
 
 @router.get(
