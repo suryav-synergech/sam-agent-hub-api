@@ -63,5 +63,37 @@ otherwise the clone is repeated after every restart (the startup clone is automa
 4. On the `dev` branch policies, give the bot **Bypass policies when pushing**.
 5. Point the pipeline trigger at the Azure Repos repo and check that a `[skip ci]` push does not start a run.
 
+## Skills and LLM providers
+Skills are provider-neutral: a folder `skills/<name>/` with a `SKILL.md` (frontmatter `name` + `description`,
+then instructions) and optional bundled files. The pipeline only copies that folder to this API; it never talks
+to an LLM vendor. Agent YAML lists skills **by name**:
+```yaml
+skills:
+  - texas-fair-plan-poa-match
+  - texas-fair-plan-poa-score
+```
+Everything vendor-specific lives in `app/services/providers/` behind `LLMProvider`:
+
+| Piece | Role |
+|---|---|
+| `skill_toolkit.py` | Neutral `list_skills` / `load_skill` / `read_skill_file` tools over the skill registry. |
+| `base.py` `ToolLoopProvider` | Generic loop for vendors without native skills: implement `complete()` only. |
+| `anthropic_provider.py` | Uploads skills to Anthropic's Skills API (create, then a new version when the folder's content hash changes), builds the Managed Agent with names resolved to skill IDs, runs a session and reads `underwriting_response.json`. |
+| `factory.py` | Picks the adapter from `LLM_PROVIDER`. |
+
+`POST /api/skills/provider/sync` (deployer token) pushes new or changed skills to the configured provider; it is
+idempotent and never deletes anything (skills removed from the directory are reported as `orphaned`). Runs also sync
+the skills they use. `GET /api/skills/catalog` lists loaded skills and any skipped folders under `invalid`.
+
+| Setting | Meaning |
+|---|---|
+| `LLM_PROVIDER` | `anthropic` (default). |
+| `PROVIDER_STATE_FILE` | Where skill IDs, content hashes and agent IDs are remembered (default `./data/provider_state.json`). Use a persistent volume; outside the content repo. |
+| `ANTHROPIC_API_KEY` | Optional; empty uses the SDK's default credential lookup. |
+| `ANTHROPIC_ENVIRONMENT_ID` | Managed Agents environment, created once in the Console. Required to run agents. |
+
+**Switching vendor later:** subclass `ToolLoopProvider`, implement `complete()` for the new API, register it in
+`factory.py`, set `LLM_PROVIDER`. Skills, agent YAML and the pipeline do not change.
+
 ## Not yet built
 Run engine (`POST /agents/{name}/run`, `/runs`), Entra ID SSO, blob storage, CI/CD pipeline.

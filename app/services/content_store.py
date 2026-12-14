@@ -4,12 +4,14 @@ Layout: <content_dir>/<kind>/<name>/...   (kind = agents|prompts|skills|skills-t
 A zip upload is extracted into the folder; a single file is saved as-is.
 Swap this class for blob storage later without touching the routers.
 """
+import hashlib
 import io
 import shutil
 import zipfile
 from pathlib import Path
 
 KINDS = ("agents", "prompts", "skills", "skills-test")
+_TEXT_SUFFIXES = {".md", ".txt", ".py", ".yaml", ".yml", ".json"}
 
 
 class ContentStore:
@@ -41,6 +43,32 @@ class ContentStore:
         if d.resolve() not in target.parents or not target.is_file():
             return None
         return target.read_bytes()
+
+    def digest(self, kind: str, name: str) -> str | None:
+        """Content hash of one item (paths + bytes). Stable across checkouts: CRLF is normalised in
+        text files, so Windows and Linux copies of the same content hash alike."""
+        d = self._dir(kind, name)
+        if not d.exists():
+            return None
+        h = hashlib.sha256()
+        for rel in self.files(kind, name) or []:
+            data = (d / rel).read_bytes()
+            if Path(rel).suffix.lower() in _TEXT_SUFFIXES:
+                data = data.replace(b"\r\n", b"\n")
+            h.update(rel.encode() + b"\0" + data + b"\0")
+        return h.hexdigest()
+
+    def fingerprint(self, kind: str) -> str:
+        """Cheap change detector for a whole kind (path, mtime, size of every file; no file reads)."""
+        base = self.root / kind
+        if kind not in KINDS or not base.exists():
+            return ""
+        h = hashlib.sha256()
+        for p in sorted(base.rglob("*")):
+            if p.is_file():
+                st = p.stat()
+                h.update(f"{p.relative_to(base).as_posix()}|{st.st_mtime_ns}|{st.st_size}\n".encode())
+        return h.hexdigest()
 
     def put(self, kind: str, name: str, filename: str, data: bytes) -> list[str]:
         d = self._dir(kind, name)

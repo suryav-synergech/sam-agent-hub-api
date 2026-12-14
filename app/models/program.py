@@ -11,6 +11,8 @@ class Program(BaseModel):
     id: str
     name: str
     description: str | None = None
+    # Lower-case practice group (e.g. "casualty"); used to narrow which programs a submission is matched against.
+    practiceGroup: str | None = None
 
 
 class SkillFile(BaseModel):

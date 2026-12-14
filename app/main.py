@@ -1,6 +1,7 @@
 import logging
 from contextlib import asynccontextmanager
 
+from app.routers import skills
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -62,5 +63,6 @@ def version():
 api.include_router(agents.router, tags=["agents"])
 api.include_router(programs.router, tags=["programs"])
 api.include_router(submissions.router, tags=["submissions"])
+api.include_router(skills.router, tags=["skills"])
 api.include_router(content.router, tags=["content"])
 app.include_router(api)

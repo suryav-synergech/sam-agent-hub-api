@@ -12,7 +12,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 from app.auth.security import require_reader, require_writer
 from app.core.config import Settings, get_settings
-from app.services import submission_service as svc
+from app.services import program_service, submission_service as svc
+from app.services.content_store import ContentStore
 
 router = APIRouter(dependencies=[Depends(require_reader)])
 
@@ -29,6 +30,36 @@ def _guard(fn, *args):
 @router.get("/submissions")
 def list_submissions(settings: Settings = Depends(get_settings)):
     return _guard(svc.list_submissions, settings)
+
+
+@router.get("/submissions/{submission_id:path}/candidates")
+def get_candidate_programs(
+    submission_id: str,
+    all_groups: bool = False,
+    settings: Settings = Depends(get_settings),
+):
+    """Programs this submission should be matched against: those in its practice group.
+
+    Falls back to every program when the submission has no practice group or no program
+    has it (`narrowed: false`); `all_groups=true` forces every program.
+    """
+    sub = _guard(svc.get_submission, settings, submission_id)
+    if sub is None:
+        raise HTTPException(404, "Not found")
+    store = ContentStore(settings.content_dir)
+    programs = program_service.list_programs(store)
+    group = sub["practiceGroup"]
+    if all_groups:
+        candidates, narrowed = programs, False
+    else:
+        candidates, narrowed = program_service.candidates_for_group(programs, group)
+    return {
+        "id": sub["id"],
+        "practiceGroup": group,
+        "narrowed": narrowed,
+        "totalPrograms": len(programs),
+        "programs": candidates,
+    }
 
 
 @router.get("/submissions/{submission_id:path}")

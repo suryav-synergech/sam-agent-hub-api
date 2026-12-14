@@ -17,6 +17,7 @@ from pathlib import Path
 import yaml
 
 from app.models.program import Program, SkillFile
+from app.services import agent_service
 from app.services.content_store import ContentStore
 from app.services.git_sync import LOCK, GitSync, GitSyncError
 
@@ -103,6 +104,24 @@ def _first_sentence(text: str | None) -> str | None:
     return m.group(1) if m else text
 
 
+def normalize_group(value) -> str | None:
+    text = " ".join(str(value or "").split()).lower()
+    return text or None
+
+
+def _agent_practice_group(store: ContentStore, program_id: str) -> str | None:
+    """`metadata.practice_group` from the program's agent YAML, if there is one."""
+    f = agent_service.find_program_agent_file(store, program_id)
+    if f is None:
+        return None
+    try:
+        data = yaml.safe_load(f.read_text(encoding="utf-8-sig"))
+    except (yaml.YAMLError, UnicodeDecodeError, OSError):
+        return None
+    meta = data.get("metadata") if isinstance(data, dict) else None
+    return normalize_group(meta.get("practice_group")) if isinstance(meta, dict) else None
+
+
 def _build(store: ContentStore, program_id: str) -> Program | None:
     for kind in SKILL_KINDS:
         f = _skill_file(store, program_id, kind)
@@ -110,12 +129,29 @@ def _build(store: ContentStore, program_id: str) -> Program | None:
             continue
         fm = _frontmatter(_read(f))
         meta = fm.get("metadata") if isinstance(fm.get("metadata"), dict) else {}
+        # Skill frontmatter wins; otherwise fall back to the agent YAML.
+        group = normalize_group(meta.get("practice_group")) or _agent_practice_group(store, program_id)
         return Program(
             id=program_id,
             name=str(meta.get("program") or program_id),
             description=_first_sentence(fm.get("description")),
+            practiceGroup=group,
         )
     return None
+
+
+def candidates_for_group(programs: list[Program], group: str | None) -> tuple[list[Program], bool]:
+    """Programs to match a submission against -> (programs, narrowed).
+
+    Narrowed to the submission's practice group when it is known and at least one program
+    has it; otherwise all programs are returned (narrowed=False) so a missing or mistyped
+    group never silently produces zero candidates.
+    """
+    if group:
+        same = [p for p in programs if p.practiceGroup == group]
+        if same:
+            return same, True
+    return programs, False
 
 
 def list_programs(store: ContentStore) -> list[Program]:

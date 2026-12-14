@@ -43,7 +43,8 @@ def test_list_and_get_program(client):
     _deploy(client, "score", "demo-program-score", SKILL.format(kind="score"))
     listing = client.get("/api/programs", headers=USER).json()
     assert listing == [
-        {"id": "demo-program", "name": "Demo Program", "description": "Evaluates a demo submission."}
+        {"id": "demo-program", "name": "Demo Program", "description": "Evaluates a demo submission.",
+         "practiceGroup": None}
     ]
     assert client.get("/api/programs/demo-program", headers=USER).json()["name"] == "Demo Program"
     assert client.get("/api/programs/missing", headers=USER).status_code == 404

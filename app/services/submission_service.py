@@ -47,10 +47,30 @@ def list_submissions(s: Settings) -> list[dict]:
     return items
 
 
+def practice_group_of(content, metadata: dict | None = None) -> str | None:
+    """Lower-case practice group of a submission, or None if it has none.
+
+    Looks for `PracticeGroup` at the top level or under `CorePracticeFields` in the JSON,
+    then for a `practice_group` blob metadata entry.
+    """
+    candidates = []
+    if isinstance(content, dict):
+        core = content.get("CorePracticeFields")
+        candidates += [content.get("PracticeGroup"), core.get("PracticeGroup") if isinstance(core, dict) else None]
+    candidates.append((metadata or {}).get("practice_group"))
+    for value in candidates:
+        text = " ".join(str(value or "").split()).lower()
+        if text:
+            return text
+    return None
+
+
 def get_submission(s: Settings, blob_name: str):
-    """Returns (parsed_json_or_None, raw_text). None when the blob is not found."""
+    """Returns {id, content, valid, practiceGroup}. None when the blob is not found."""
     try:
-        data = _container(s).download_blob(blob_name).readall()
+        stream = _container(s).download_blob(blob_name)
+        data = stream.readall()
+        metadata = stream.properties.metadata
     except ResourceNotFoundError:
         return None
     except NotConfigured:
@@ -59,9 +79,10 @@ def get_submission(s: Settings, blob_name: str):
         raise StorageError(str(e)) from e
     text = data.decode("utf-8-sig", errors="replace")
     try:
-        return {"id": blob_name, "content": json.loads(text), "valid": True}
+        content = json.loads(text)
     except ValueError:
-        return {"id": blob_name, "content": text, "valid": False}
+        return {"id": blob_name, "content": text, "valid": False, "practiceGroup": None}
+    return {"id": blob_name, "content": content, "valid": True, "practiceGroup": practice_group_of(content, metadata)}
 
 
 class AlreadyExists(Exception):

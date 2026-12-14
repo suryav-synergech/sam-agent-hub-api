@@ -50,6 +50,17 @@ class Settings(BaseSettings):
     submissions_container: str = ""
     submissions_prefix: str = ""  # optional virtual folder inside the container
 
+    # --- LLM provider (skills and agents are provider-neutral; only the adapter differs) -------
+    # Which adapter runs agents: "anthropic" today. See app/services/providers/factory.py.
+    llm_provider: str = "anthropic"
+    # Where the adapter remembers what it pushed (skill IDs, content hashes, agent IDs). Keep it on a
+    # persistent volume, outside the content repo.
+    provider_state_file: str = "./data/provider_state.json"
+    # Anthropic. Leave the key empty to use the SDK's default credential lookup (env var / ant login).
+    anthropic_api_key: str = ""
+    # Managed Agents environment (create once in the Console); sessions run inside it.
+    anthropic_environment_id: str = ""
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
